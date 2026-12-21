@@ -1,6 +1,6 @@
 /*!
  * UAKino plugin for Lampa 3.5.3 (Android TV)
- * Version: 2.0.0
+ * Version: 2.0.1
  * Repository: https://github.com/ddbf8v6f75-droid/lpkn
  * CDN: https://cdn.jsdelivr.net/gh/ddbf8v6f75-droid/lpkn@main/v2.js
  *
@@ -19,7 +19,7 @@
 
     var PLUGIN_ID = 'uakino_ua';
     var PLUGIN_NAME = 'UAKino';
-    var PLUGIN_VERSION = '2.0.0';
+    var PLUGIN_VERSION = '2.0.1';
     var DEFAULT_DOMAIN = 'https://uakino.best';
 
     // Захист від повторного завантаження скрипта
@@ -295,6 +295,7 @@
                 opts.url,
                 finishOk,
                 function (a, b) {
+                    // Запасна спроба через silent, якщо native повернув помилку
                     if (done) return;
                     var fallbackNet = new Lampa.Reguest();
                     fallbackNet.timeout(timeoutMs);
@@ -345,6 +346,7 @@
 
             var href = absUrl(linkEl.getAttribute('href') || '');
             if (!href) continue;
+            // Відфільтровуємо новини та службові сторінки без плеєра
             if (href.indexOf('/news/') !== -1 || href.indexOf('do=search') !== -1) continue;
             if (seen[href]) continue;
             seen[href] = true;
@@ -465,6 +467,7 @@
             embeds: []
         };
 
+        // Пошук div.playlists-ajax з data-news_id
         var ajaxMatch = html.match(/class="[^"]*playlists-ajax[^"]*"[^>]*>/i);
         if (ajaxMatch) {
             var tag = ajaxMatch[0];
@@ -477,11 +480,14 @@
             if (xf) info.xfield = xf[1];
         }
 
+        // Якщо немає data-news_id — витягуємо з URL
         if (!info.news_id) {
             var urlId = filmUrl.match(/(?:^|\/)(\d+)-[^\/]+\.html/i);
             if (urlId) info.news_id = urlId[1];
         }
 
+        // Парсинг вбудованих iframe (плеєр без ajax playlists)
+        // Ігноруємо #overroll (завжди трейлер) та YouTube
         var seenUrls = {};
         var boxRegex = /<div[^>]+class="[^"]*box[^"]*full-text[^"]*"[^>]*>([\s\S]{0,800})/gi;
         var m;
@@ -502,6 +508,7 @@
             }
         }
 
+        // Додатковий прохід по всіх iframe поза #overroll
         var iframeRegex = /<iframe[^>]+(?:data-src|src)=["']([^"']+)["'][^>]*>/gi;
         while ((m = iframeRegex.exec(html)) !== null) {
             var iSrc = absUrl(decodeHtmlEntities(m[1]));
@@ -518,6 +525,7 @@
             }
         }
 
+        // Перевірка на вбудований playlists-items прямо в HTML сторінки
         if (html.indexOf('playlists-videos') !== -1 && html.indexOf('data-file=') !== -1) {
             var inlineItems = parsePlaylistsAjaxHtml(html);
             if (inlineItems.length) {
@@ -540,6 +548,7 @@
         var box = document.createElement('div');
         box.innerHTML = rawHtml;
 
+        // Карта id -> назва озвучки (якщо є)
         var voiceMap = {};
         var voiceLis = box.querySelectorAll('.playlists-lists .playlists-items li, .playlists-items li[data-id]');
         for (var i = 0; i < voiceLis.length; i++) {
@@ -560,6 +569,7 @@
             var idAttr = li.getAttribute('data-id') || '';
             if (!voice && idAttr && voiceMap[idAttr]) voice = voiceMap[idAttr];
             if (!voice && idAttr) {
+                // Спроба знайти префікс групи у data-id (наприклад 0_0 -> 0)
                 var parts = idAttr.split('_');
                 if (parts.length > 1 && voiceMap[parts[0]]) voice = voiceMap[parts[0]];
             }
@@ -675,6 +685,7 @@
         if (!str || typeof str !== 'string') return { url: '', quality: map, list: list };
 
         var cleaned = fixAshdiTypo(str);
+        // Формат: [720p]https://...,[1080p]https://...
         if (/\[[^\]]+\]\s*https?:\/\//i.test(cleaned)) {
             var parts = cleaned.split(',');
             for (var i = 0; i < parts.length; i++) {
@@ -687,6 +698,7 @@
                 }
             }
             if (list.length) {
+                // Обираємо найкращу якість за порядком 1080p/2160p/720p
                 var best = list[list.length - 1];
                 for (var j = 0; j < list.length; j++) {
                     if (/1080|fhd/i.test(list[j].label)) { best = list[j]; break; }
@@ -695,6 +707,7 @@
             }
         }
 
+        // Якщо це прямий URL (наприклад .m3u8 або .mp4)
         var urlMatch = cleaned.match(/https?:\/\/[^\s"'<>]+(?:\.m3u8|\.mp4)[^\s"'<>]*/i);
         if (urlMatch) {
             return { url: urlMatch[0], quality: {}, list: [{ label: 'Auto', url: urlMatch[0] }] };
@@ -754,6 +767,7 @@
             subtitles: parseSubtitlesField(embedHtml)
         };
 
+        // 1. Пошук file:'...' або file:"..." (JSON-дерево або прямий URL/якості)
         var fileMatch = embedHtml.match(/file\s*:\s*(['"])([\s\S]*?)\1\s*(?:,|\})/i);
         if (fileMatch && fileMatch[2]) {
             var raw = trimStr(fileMatch[2]);
@@ -762,6 +776,7 @@
                     var parsed = JSON.parse(raw);
                     flattenPlayerTree(parsed, '', result.entries);
                 } catch (e) {
+                    // Спроба парсити як [720p]url,[1080p]url
                     var qFallback = parseQualityString(raw);
                     if (qFallback.url) {
                         result.entries.push({
@@ -785,6 +800,7 @@
             }
         }
 
+        // 2. Пошук прямого .m3u8 у скрипті, якщо file: не знайшовся
         if (!result.entries.length) {
             var m3u8Match = embedHtml.match(/https?:\/\/[^\s"'<>\\]+\.m3u8[^\s"'<>\\]*/i);
             if (m3u8Match) {
@@ -798,6 +814,7 @@
             }
         }
 
+        // 3. Пошук прямого .mp4
         if (!result.entries.length) {
             var mp4Match = embedHtml.match(/https?:\/\/[^\s"'<>\\]+\.mp4[^\s"'<>\\]*/i);
             if (mp4Match) {
@@ -821,6 +838,7 @@
             return null;
         }
 
+        // Якщо це вже прямий відеопотік
         if (/\.(m3u8|mp4)(\?|$)/i.test(target)) {
             onOk({
                 entries: [{ title: 'Відео', url: target, quality: {}, qualityList: [{ label: 'Auto', url: target }] }],
@@ -893,6 +911,17 @@
         DIAG.state.last_player = 'Fallback modal: ' + embedUrl;
         var mode = getPlayMode();
 
+        var html = $(
+            '<div style="padding:1em 0;line-height:1.45;">' +
+                '<div style="margin-bottom:0.8em;">' + escapeHtml(reason || 'Прямий відеопотік недоступний.') + '</div>' +
+                '<div style="opacity:0.75;font-size:0.9em;margin-bottom:1em;">' +
+                    'Сайти UAKino надсилають заголовок <b>X-Frame-Options: SAMEORIGIN</b>, тому вбудований iframe може бути заблокований WebView. ' +
+                    'Ви можете спробувати відкрити вебплеєр у вікні або перевірити діагностику.' +
+                '</div>' +
+                '<div style="font-size:0.82em;word-break:break-all;opacity:0.7;margin-bottom:1em;">' + escapeHtml(embedUrl) + '</div>' +
+            '</div>'
+        );
+
         var items = [];
         if (mode !== 'player_only') {
             items.push({ title: 'Спробувати відкрити вебплеєр (iframe)', action: 'iframe' });
@@ -901,7 +930,7 @@
         items.push({ title: 'Закрити', action: 'close' });
 
         Lampa.Select.show({
-            title: 'UAKino — резервний запуск (' + (reason ? reason.slice(0, 40) : 'немає потоку') + ')',
+            title: 'UAKino — резервний запуск',
             items: items,
             onSelect: function (item) {
                 if (item.action === 'iframe') {
@@ -993,18 +1022,38 @@
         var destroyed = false;
 
         var state = {
-            stage: 'search',
+            stage: 'search', // 'search' | 'sources'
             searchResults: [],
             currentFilm: null,
             sources: [],
             selectedVoice: ''
         };
 
+        var initCalled = false;
+
         this.create = function () {
-            html.append(headerBox);
-            html.append(listBox);
-            scroll.minus();
-            scroll.append(html);
+            try {
+                html.append(headerBox);
+                html.append(listBox);
+                scroll.minus();
+                scroll.append(html);
+                if (!initCalled) {
+                    initCalled = true;
+                    setTimeout(function () {
+                        if (!destroyed) {
+                            try {
+                                self.initialize();
+                            } catch (initErr) {
+                                diagLog('COMPONENT', 'Помилка initialize(): ' + (initErr && initErr.message ? initErr.message : initErr), true);
+                                notify('Помилка запуску екрана: ' + (initErr && initErr.message ? initErr.message : initErr));
+                            }
+                        }
+                    }, 0);
+                }
+            } catch (createErr) {
+                diagLog('COMPONENT', 'Помилка create(): ' + (createErr && createErr.message ? createErr.message : createErr), true);
+                notify('Помилка створення екрана: ' + (createErr && createErr.message ? createErr.message : createErr));
+            }
             return this.render();
         };
 
@@ -1013,7 +1062,10 @@
         };
 
         this.start = function () {
-            if (Lampa.Activity.active().activity !== this.activity) return;
+            try {
+                var act = Lampa.Activity && typeof Lampa.Activity.active === 'function' ? Lampa.Activity.active() : null;
+                if (act && act.activity && this.activity && act.activity !== this.activity) return;
+            } catch (e) {}
             if (object.movie && Lampa.Background && Lampa.Utils && Lampa.Utils.cardImgBackgroundBlur) {
                 try {
                     Lampa.Background.immediately(Lampa.Utils.cardImgBackgroundBlur(object.movie));
@@ -1083,7 +1135,7 @@
 
             if (showBackToResults) {
                 var backBtn = $('<div class="full-start__button selector" style="padding:0.5em 1em;font-size:0.9em;">← До результатів</div>');
-                backBtn.on('hover:enter', function () {
+                backBtn.on('hover:enter click', function () {
                     state.stage = 'search';
                     renderSearchResults(state.searchResults, '');
                 });
@@ -1091,13 +1143,13 @@
             }
 
             var searchBtn = $('<div class="full-start__button selector" style="padding:0.5em 1em;font-size:0.9em;">Пошук</div>');
-            searchBtn.on('hover:enter', function () {
+            searchBtn.on('hover:enter click', function () {
                 promptManualSearch();
             });
             actions.append(searchBtn);
 
             var diagBtn = $('<div class="full-start__button selector" style="padding:0.5em 1em;font-size:0.9em;">Діагностика</div>');
-            diagBtn.on('hover:enter', function () {
+            diagBtn.on('hover:enter click', function () {
                 showDiagnosticsModal();
             });
             actions.append(diagBtn);
@@ -1128,11 +1180,11 @@
             '</div>');
             if (showRetryBtn && typeof retryFn === 'function') {
                 var rBtn = $('<div class="full-start__button selector" style="display:inline-flex;margin-right:0.5em;">Спробувати ще раз</div>');
-                rBtn.on('hover:enter', retryFn);
+                rBtn.on('hover:enter click', retryFn);
                 box.append(rBtn);
             }
             var dBtn = $('<div class="full-start__button selector" style="display:inline-flex;">Діагностика</div>');
-            dBtn.on('hover:enter', showDiagnosticsModal);
+            dBtn.on('hover:enter click', showDiagnosticsModal);
             box.append(dBtn);
             listBox.append(box);
             refreshFocus();
@@ -1167,7 +1219,7 @@
                     (rightBadge ? '<div style="font-size:0.85em;opacity:0.85;white-space:nowrap;padding:0.2em 0.6em;border-radius:0.4em;background:rgba(255,255,255,0.12);">' + escapeHtml(rightBadge) + '</div>' : '') +
                 '</div>'
             );
-            el.on('hover:enter', onEnter);
+            el.on('hover:enter click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); if (typeof onEnter === 'function') onEnter(); });
             return el;
         }
 
@@ -1221,6 +1273,7 @@
             setHeader(film.title + ' • Озвучення: ' + activeVoice, state.searchResults.length > 0);
             listBox.empty();
 
+            // Кнопка вибору озвучення (якщо їх більше одного)
             if (grouped.order.length > 1) {
                 var vBtn = makeRowItem(
                     'Обрати озвучення: ' + activeVoice,
@@ -1276,6 +1329,7 @@
 
                 if (entries.length === 1) {
                     var single = entries[0];
+                    // Якщо доступно декілька якостей — пропонуємо вибір
                     if (single.qualityList && single.qualityList.length > 1) {
                         var qItems = [];
                         for (var i = 0; i < single.qualityList.length; i++) {
@@ -1302,6 +1356,7 @@
                         launchLampaPlayer(single, movieTitle, extracted.subtitles, null);
                     }
                 } else {
+                    // Декілька серій/варіантів всередині Playerjs-дерева
                     var epItems = [];
                     for (var j = 0; j < entries.length; j++) {
                         epItems.push({
@@ -1408,13 +1463,26 @@
      * 11. Інтеграція з інтерфейсом Lampa (картка, меню, налаштування, маніфест)
      * ========================================================================= */
     function openUAKino(movie) {
-        Lampa.Activity.push({
-            url: '',
-            title: movie ? ('UAKino — ' + (movie.title || movie.name || '')) : 'UAKino',
-            component: PLUGIN_ID,
-            movie: movie || null,
-            page: 1
-        });
+        try {
+            var label = movie ? (movie.title || movie.name || '') : 'Головне меню';
+            diagLog('OPEN', 'Натиснуто кнопку UAKino (' + label + ')');
+            notify('Відкриття ' + (movie ? 'пошуку…' : 'UAKino…'));
+            if (!Lampa.Activity || typeof Lampa.Activity.push !== 'function') {
+                diagLog('OPEN', 'Lampa.Activity.push недоступний', true);
+                notify('Помилка: Lampa.Activity.push недоступний.');
+                return;
+            }
+            Lampa.Activity.push({
+                url: '',
+                title: movie ? ('UAKino — ' + (movie.title || movie.name || '')) : 'UAKino',
+                component: PLUGIN_ID,
+                movie: movie || null,
+                page: 1
+            });
+        } catch (err) {
+            diagLog('OPEN', 'Помилка відкриття UAKino: ' + (err && err.message ? err.message : err), true);
+            notify('Помилка відкриття: ' + (err && err.message ? err.message : err));
+        }
     }
 
     function injectStyles() {
@@ -1450,7 +1518,12 @@
                     '<path d="M8 5v14l11-7L8 5z" fill="currentColor"/></svg>';
                 var btn = $('<div class="full-start__button selector view--online view--uakino">' + icon + '<span>UAKino</span></div>');
 
-                btn.on('hover:enter', function () {
+                var cardLastPress = 0;
+                btn.on('hover:enter click', function (ev) {
+                    if (ev && ev.stopPropagation) ev.stopPropagation();
+                    var now = Date.now();
+                    if (now - cardLastPress < 400) return;
+                    cardLastPress = now;
                     openUAKino(e.data && e.data.movie ? e.data.movie : null);
                 });
 
@@ -1468,6 +1541,7 @@
             '<rect x="3" y="4" width="18" height="16" rx="3" stroke="currentColor" stroke-width="2"/>' +
             '<path d="M10 9l5 3-5 3V9z" fill="currentColor"/></svg>';
 
+        // Офіційний спосіб, якщо доступний у збірці
         if (Lampa.Menu && typeof Lampa.Menu.addButton === 'function') {
             try {
                 Lampa.Menu.addButton(iconSvg, PLUGIN_NAME, function () {
@@ -1479,6 +1553,7 @@
             } catch (e) {}
         }
 
+        // Надійний резерв через DOM .menu .menu__list (із захистом від дублікатів)
         try {
             var menuList = $('.menu .menu__list').eq(0);
             if (!menuList.length) {
@@ -1495,7 +1570,12 @@
                     '<div class="menu__text">' + PLUGIN_NAME + '</div>' +
                 '</li>'
             );
-            item.on('hover:enter', function () {
+            var menuLastPress = 0;
+            item.on('hover:enter click', function (ev) {
+                if (ev && ev.stopPropagation) ev.stopPropagation();
+                var now = Date.now();
+                if (now - menuLastPress < 400) return;
+                menuLastPress = now;
                 openUAKino(null);
             });
             menuList.append(item);
@@ -1639,7 +1719,7 @@
     }
 
     var bootAttempts = 0;
-    var MAX_BOOT_ATTEMPTS = 25;
+    var MAX_BOOT_ATTEMPTS = 25; // максимум ~5 секунд очікування
 
     function bootstrap() {
         if (typeof Lampa === 'undefined') {
@@ -1658,6 +1738,7 @@
             Lampa.Listener.follow('app', function (e) {
                 if (e && e.type === 'ready') startPlugin();
             });
+            // Страховочний таймер на випадок, якщо подія ready вже відбулася
             setTimeout(function () {
                 if (!window.__uakino_v2_started) startPlugin();
             }, 1500);

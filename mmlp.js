@@ -1,191 +1,497 @@
+
 (function () {
-  'use strict';
+    'use strict';
 
-  var PLUGIN_KEY = 'mmlp_uakino_watch_ready';
-  if (window[PLUGIN_KEY]) return;
-  window[PLUGIN_KEY] = true;
+    var KEY = 'mmlp_uakino_native';
+    if (window[KEY]) return;
+    window[KEY] = true;
 
-  var FILE_URL = 'https://raw.githubusercontent.com/ddbf8v6f75-droid/lpkn/main/mmlp.js';
-  var PROXY = 'https://uakino.ofreshofresh.workers.dev/proxy?url=';
-  var COMPONENT = 'mmlp_uakino_watch';
+    var BASE = 'https://uakino.me/';
+    var PROXY = 'https://uakino.ofreshofresh.workers.dev/proxy?url=';
 
-  function infoOf(m) {
-    var d = (m && (m.release_date || m.first_air_date)) || '';
-    return {
-      title: (m && (m.title || m.name)) || '',
-      original: (m && (m.original_title || m.original_name)) || '',
-      year: String(d).slice(0, 4),
-      serial: !!(m && (m.name || m.first_air_date))
-    };
-  }
+    var current = null;
+    var overlay = null;
 
-  function fetchText(url, o) {
-    o = o || {};
-    return new Promise(function (resolve, reject) {
-      if (!window.Lampa || !Lampa.Reguest) return reject(new Error('no_reguest'));
-      var net = new Lampa.Reguest();
-      net.timeout(20000);
-      var ok = function (t) { resolve(typeof t === 'string' ? t : JSON.stringify(t || '')); };
-      var fail = function (e) { reject(new Error((e && e.status) || 'net')); };
-      var target = (o.player || o.proxy)
-        ? PROXY + encodeURIComponent(url) + (o.referer ? '&referer=' + encodeURIComponent(o.referer) : '') + (o.xhr ? '&xhr=1' : '')
-        : url;
+    function request(url, callback) {
+        var net = new Lampa.Reguest();
 
-      if (target !== url) {
-        net.silent(target, ok, fail, o.body || false, { dataType: 'text' });
-      } else if (typeof net['native'] === 'function') {
-        net['native'](url, ok, function () {
-          net.silent(url, ok, fail, o.body || false, { dataType: 'text' });
-        }, o.body || false, { dataType: 'text' });
-      } else {
-        net.silent(url, ok, fail, o.body || false, { dataType: 'text' });
-      }
-    });
-  }
+        net.timeout(20000);
+        net.silent();
 
-  function WatchScreen(object) {
-    var scroll = new Lampa.Scroll({ mask: true, over: true, step: 250 });
-    var html = $('<div style="padding:1.5em 2em;"></div>');
-    var body = $('<div></div>');
-    var movie = (object && object.movie) || {};
-    var info = infoOf(movie);
-    var destroyed = false;
-
-    function done(text) {
-      if (destroyed) return;
-      if (text) {
-        body.empty().append(
-          $('<div style="padding:1.2em;border-radius:.7em;background:rgba(255,255,255,.08);"></div>').text(text)
+        net.get(
+            PROXY + encodeURIComponent(url),
+            function (data) {
+                callback(null, String(data || ''));
+            },
+            function () {
+                callback('Помилка завантаження', '');
+            }
         );
-      }
-      if (this.activity && this.activity.loader) this.activity.loader(false);
-      if (this.activity && this.activity.toggle) this.activity.toggle();
     }
 
-    function playUrl(title, url) {
-      if (!url) return Lampa.Noty.show('Відео не знайдено');
-      Lampa.Player.play({ title: title || info.title, url: url });
+    function clean(text) {
+        var el = document.createElement('textarea');
+        el.innerHTML = text || '';
+        return (el.value || '')
+            .replace(/<[^>]*>/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
     }
 
-    this.create = function () {
-      var self = this;
-      scroll.minus();
-      scroll.append(body);
-      html.append(scroll.render());
-      if (this.activity && this.activity.loader) this.activity.loader(true);
+    function absolute(url, base) {
+        try {
+            return new URL(url, base || BASE).href;
+        } catch (e) {
+            return '';
+        }
+    }
 
-      var lib = window.UAKinoLib || window.__MMLP_UAKINO_LIB__;
-      if (!lib || !lib.SOURCES || !lib.createClient) {
-        return done.call(self, 'Не знайдено бібліотеку в ' + FILE_URL + '. Перевірте, що бандл завантажено перед цим блоком.');
-      }
+    function getTitle(object) {
+        return object.title ||
+            object.name ||
+            object.original_title ||
+            object.original_name ||
+            '';
+    }
 
-      var sources = lib.SOURCES.filter(function (s) {
-        return s.id !== 'uakino' && !s.anime;
-      }).slice(0, 4);
+    function getYear(object) {
+        var date = object.release_date ||
+            object.first_air_date || '';
 
-      Promise.all(sources.map(function (src) {
-        var client = lib.createClient({ source: src, host: src.host, fetchText: fetchText });
-        return client.online.findPages(info).then(function (pages) {
-          return (pages || []).map(function (p) { p.source = src.id; return p; });
-        }, function () { return []; });
-      })).then(function (groups) {
-        if (destroyed) return;
-        var pages = [];
-        groups.forEach(function (g) { pages = pages.concat(g); });
-        if (!pages.length) return done.call(self, 'Нічого не знайдено');
+        return date ? date.substring(0, 4) : '';
+    }
 
-        var list = $('<div style="display:flex;flex-direction:column;gap:.6em;"></div>');
-        pages.forEach(function (p) {
-          var row = $('<div class="selector" style="padding:.9em 1.2em;border-radius:.7em;background:rgba(255,255,255,.1);"></div>')
-            .text('[' + p.source + '] ' + (p.title || p.url));
-          row.on('hover:focus', function (e) { scroll.update($(e.target), true); });
-          row.on('hover:enter', function () {
-            if (Lampa.Loading && Lampa.Loading.start) Lampa.Loading.start();
-            var src = sources.filter(function (s) { return s.id === p.source; })[0] || sources[0];
-            var client = lib.createClient({ source: src, host: src.host, fetchText: fetchText });
-            client.online.loadPage(p.url).then(function (pageData) {
-              if (Lampa.Loading && Lampa.Loading.stop) Lampa.Loading.stop();
-              var first = pageData && pageData.items && pageData.items[0];
-              if (!first) return Lampa.Noty.show('Відео не знайдено');
-              if (first.stream && first.stream.url) return playUrl(first.title || p.title, first.stream.url);
-              if (!first.url) return Lampa.Noty.show('Немає посилання');
-              client.online.stream(first.url, p.url).then(function (st) {
-                var url = (st && st.url) || (st && st.items && st.items[0] && st.items[0].stream && st.items[0].stream.url);
-                playUrl(first.title || p.title, url);
-              }, function () { Lampa.Noty.show('Помилка потоку'); });
-            }, function () {
-              if (Lampa.Loading && Lampa.Loading.stop) Lampa.Loading.stop();
-              Lampa.Noty.show('Помилка сторінки');
-            });
-          });
-          list.append(row);
+    function show(message) {
+        if (!overlay) return;
+
+        var content = overlay.querySelector('.mmlp-content');
+
+        content.innerHTML =
+            '<div class="mmlp-message">' +
+            escapeHtml(message) +
+            '</div>';
+    }
+
+    function escapeHtml(text) {
+        return String(text || '').replace(/[&<>"']/g, function (c) {
+            return {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[c];
         });
-        body.empty().append(list);
-        done.call(self);
-      });
-
-      return this.render();
-    };
-
-    this.start = function () {
-      Lampa.Controller.add('content', {
-        link: this,
-        toggle: function () {
-          Lampa.Controller.collectionSet(scroll.render());
-          Lampa.Controller.collectionFocus(false, scroll.render());
-        },
-        left: function () { Navigator.canmove('left') ? Navigator.move('left') : Lampa.Controller.toggle('menu'); },
-        right: function () { Navigator.canmove('right') && Navigator.move('right'); },
-        up: function () { Navigator.canmove('up') ? Navigator.move('up') : Lampa.Controller.toggle('head'); },
-        down: function () { Navigator.canmove('down') && Navigator.move('down'); },
-        back: function () { Lampa.Activity.backward(); }
-      });
-      Lampa.Controller.toggle('content');
-    };
-
-    this.render = function () { return html; };
-    this.pause = function () {};
-    this.stop = function () {};
-    this.destroy = function () {
-      destroyed = true;
-      scroll.destroy();
-      html.remove();
-    };
-  }
-
-  function addButton(e) {
-    var act = e && e.object && e.object.activity;
-    var render = act && act.render && act.render();
-    if (!render || !render.find || render.find('.view--mmlp-watch').length) return;
-    var btn = $('<div class="full-start__button selector view--mmlp-watch"><span>Дивитися</span></div>');
-    btn.on('hover:enter', function () {
-      Lampa.Activity.push({
-        url: '',
-        title: 'Дивитися',
-        component: COMPONENT,
-        movie: e.data && e.data.movie,
-        page: 1
-      });
-    });
-    var anchor = render.find('.view--torrent');
-    if (anchor.length) anchor.before(btn);
-    else render.find('.full-start-new__buttons, .full-start__buttons').first().append(btn);
-  }
-
-  function init() {
-    if (!window.Lampa || !Lampa.Component || !Lampa.Listener) return;
-    if (!Lampa.Component.get || !Lampa.Component.get(COMPONENT)) {
-      Lampa.Component.add(COMPONENT, WatchScreen);
     }
-    Lampa.Listener.follow('full', function (e) {
-      if (e.type === 'complite') addButton(e);
-    });
-  }
 
-  if (window.appready) init();
-  else if (window.Lampa && Lampa.Listener) {
-    Lampa.Listener.follow('app', function (e) {
-      if (e.type === 'ready') init();
-    });
-  }
+    function createOverlay(object) {
+        closeOverlay();
+
+        current = object;
+
+        overlay = document.createElement('div');
+
+        overlay.className = 'mmlp-overlay';
+
+        overlay.innerHTML =
+            '<div class="mmlp-window">' +
+                '<div class="mmlp-header">' +
+                    '<div class="mmlp-heading">UAKino</div>' +
+                    '<div class="mmlp-close">✕</div>' +
+                '</div>' +
+                '<div class="mmlp-content">' +
+                    '<div class="mmlp-message">Пошук...</div>' +
+                '</div>' +
+            '</div>';
+
+        var style = document.createElement('style');
+
+        style.innerHTML =
+            '.mmlp-overlay{' +
+                'position:fixed;z-index:999999;inset:0;' +
+                'background:rgba(0,0,0,.94);' +
+                'display:flex;align-items:center;' +
+                'justify-content:center;padding:20px;' +
+                'font-family:Arial,sans-serif;color:#fff;' +
+            '}' +
+            '.mmlp-window{' +
+                'width:100%;max-width:750px;max-height:85vh;' +
+                'background:#202020;border-radius:12px;' +
+                'overflow:hidden;display:flex;flex-direction:column;' +
+            '}' +
+            '.mmlp-header{' +
+                'display:flex;justify-content:space-between;' +
+                'align-items:center;padding:18px;' +
+                'background:#303030;font-size:20px;' +
+            '}' +
+            '.mmlp-close{padding:5px 12px;cursor:pointer}' +
+            '.mmlp-content{overflow:auto;padding:15px}' +
+            '.mmlp-message{padding:25px;text-align:center}' +
+            '.mmlp-item{' +
+                'padding:16px;margin-bottom:10px;' +
+                'background:#353535;border-radius:7px;' +
+                'cursor:pointer;font-size:17px;' +
+            '}' +
+            '.mmlp-item:active{background:#555}' +
+            '.mmlp-sub{font-size:13px;color:#aaa;margin-top:6px}';
+
+        document.head.appendChild(style);
+        overlay._style = style;
+
+        document.body.appendChild(overlay);
+
+        overlay.querySelector('.mmlp-close')
+            .onclick = closeOverlay;
+
+        overlay.addEventListener('click', function (e) {
+            if (e.target === overlay) closeOverlay();
+        });
+    }
+
+    function closeOverlay() {
+        if (overlay) {
+            if (overlay._style) overlay._style.remove();
+            overlay.remove();
+            overlay = null;
+        }
+    }
+
+    function renderResults(items) {
+        if (!overlay) return;
+
+        var content = overlay.querySelector('.mmlp-content');
+
+        if (!items.length) {
+            show('Нічого не знайдено');
+            return;
+        }
+
+        content.innerHTML = '';
+
+        items.forEach(function (item) {
+            var el = document.createElement('div');
+
+            el.className = 'mmlp-item';
+
+            el.innerHTML =
+                '<div>' + escapeHtml(item.title) + '</div>' +
+                '<div class="mmlp-sub">' +
+                    escapeHtml(item.url) +
+                '</div>';
+
+            el.onclick = function () {
+                loadFilm(item.url);
+            };
+
+            content.appendChild(el);
+        });
+    }
+
+    function parseResults(html, base) {
+        var doc = new DOMParser().parseFromString(
+            html,
+            'text/html'
+        );
+
+        var links = doc.querySelectorAll(
+            '.shortstory__title a,' +
+            '.movie-title a,' +
+            '.shortstory a,' +
+            '.th-item a,' +
+            'a[href]'
+        );
+
+        var items = [];
+        var seen = {};
+
+        Array.prototype.forEach.call(links, function (a) {
+            var href = absolute(a.getAttribute('href'), base);
+            var title = clean(a.textContent);
+
+            if (!href || !title) return;
+            if (href.indexOf('javascript:') === 0) return;
+            if (href.indexOf('mailto:') === 0) return;
+
+            if (
+                href.indexOf('uakino') === -1 &&
+                href.indexOf('ofreshofresh') === -1
+            ) return;
+
+            if (href === base || href.indexOf('/category/') !== -1) {
+                return;
+            }
+
+            if (seen[href]) return;
+
+            seen[href] = true;
+
+            items.push({
+                title: title,
+                url: href
+            });
+        });
+
+        return items.slice(0, 30);
+    }
+
+    function searchFilm(object) {
+        var title = getTitle(object);
+        var year = getYear(object);
+
+        if (!title) {
+            show('Не вдалося визначити назву фільму');
+            return;
+        }
+
+        show('Шукаю: ' + title);
+
+        var query = title + (year ? ' ' + year : '');
+
+        var url = BASE +
+            'index.php?do=search&subaction=search&story=' +
+            encodeURIComponent(query);
+
+        request(url, function (error, html) {
+            if (error) {
+                show(error);
+                return;
+            }
+
+            var results = parseResults(html, url);
+
+            if (!results.length && year) {
+                var secondUrl = BASE +
+                    'index.php?do=search&subaction=search&story=' +
+                    encodeURIComponent(title);
+
+                request(secondUrl, function (err, secondHtml) {
+                    if (err) {
+                        show(err);
+                        return;
+                    }
+
+                    renderResults(parseResults(secondHtml, secondUrl));
+                });
+
+                return;
+            }
+
+            renderResults(results);
+        });
+    }
+
+    function extractVideo(html, pageUrl) {
+        var urls = [];
+        var patterns = [
+            /https?:\\?\/\\?\/[^"'<>\\\s]+?\.m3u8[^"'<>\\\s]*/gi,
+            /https?:\\?\/\\?\/[^"'<>\\\s]+?\.mp4[^"'<>\\\s]*/gi,
+            /file\s*:\s*["']([^"']+)["']/gi,
+            /source\s*:\s*["']([^"']+)["']/gi
+        ];
+
+        patterns.forEach(function (pattern) {
+            var match;
+
+            while ((match = pattern.exec(html)) !== null) {
+                var value = match[1] || match[0];
+
+                value = value
+                    .replace(/\\\//g, '/')
+                    .replace(/&amp;/g, '&');
+
+                if (value.indexOf('http') === 0) {
+                    urls.push(value);
+                }
+            }
+        });
+
+        var doc = new DOMParser().parseFromString(
+            html,
+            'text/html'
+        );
+
+        var sources = doc.querySelectorAll(
+            'video source, video[src], source[src]'
+        );
+
+        Array.prototype.forEach.call(sources, function (el) {
+            var src = el.getAttribute('src');
+
+            if (src) urls.push(absolute(src, pageUrl));
+        });
+
+        return urls.filter(function (url, index) {
+            return urls.indexOf(url) === index &&
+                /\.(m3u8|mp4)(\?|$)/i.test(url);
+        });
+    }
+
+    function extractFrames(html, pageUrl) {
+        var doc = new DOMParser().parseFromString(
+            html,
+            'text/html'
+        );
+
+        var frames = doc.querySelectorAll(
+            'iframe[src], embed[src]'
+        );
+
+        var result = [];
+
+        Array.prototype.forEach.call(frames, function (el) {
+            var src = el.getAttribute('src');
+
+            if (!src) return;
+
+            var url = absolute(src, pageUrl);
+
+            if (url && result.indexOf(url) === -1) {
+                result.push(url);
+            }
+        });
+
+        return result;
+    }
+
+    function play(url, title) {
+        closeOverlay();
+
+        try {
+            Lampa.Player.play({
+                title: title || 'UAKino',
+                url: url
+            });
+        } catch (e) {
+            createOverlay(current);
+            show('Не вдалося запустити відео: ' + e.message);
+        }
+    }
+
+    function loadFilm(url) {
+        show('Завантажую сторінку фільму...');
+
+        request(url, function (error, html) {
+            if (error) {
+                show(error);
+                return;
+            }
+
+            var videos = extractVideo(html, url);
+
+            if (videos.length) {
+                renderVideos(videos);
+                return;
+            }
+
+            var frames = extractFrames(html, url);
+
+            if (!frames.length) {
+                show(
+                    'На сторінці не знайдено відкритого відеопотоку. ' +
+                    'Можливо, потрібен окремий парсер плеєра.'
+                );
+                return;
+            }
+
+            loadFrame(frames[0], url);
+        });
+    }
+
+    function loadFrame(frameUrl, pageUrl) {
+        show('Перевіряю відеоплеєр...');
+
+        request(frameUrl, function (error, html) {
+            if (error) {
+                show('Не вдалося отримати сторінку плеєра');
+                return;
+            }
+
+            var videos = extractVideo(html, frameUrl);
+
+            if (videos.length) {
+                renderVideos(videos);
+                return;
+            }
+
+            show(
+                'Плеєр не надав прямого посилання на відео. ' +
+                'Автоматичне відтворення цього джерела поки недоступне.'
+            );
+        });
+    }
+
+    function renderVideos(videos) {
+        if (!overlay) return;
+
+        var content = overlay.querySelector('.mmlp-content');
+
+        content.innerHTML = '';
+
+        videos.forEach(function (url, index) {
+            var el = document.createElement('div');
+
+            el.className = 'mmlp-item';
+
+            el.innerHTML =
+                '<div>Відеопотік ' + (index + 1) + '</div>' +
+                '<div class="mmlp-sub">' +
+                    escapeHtml(url.substring(0, 110)) +
+                '</div>';
+
+            el.onclick = function () {
+                play(url, getTitle(current));
+            };
+
+            content.appendChild(el);
+        });
+    }
+
+    function addButton(event) {
+        if (!event || event.type !== 'complite') return;
+
+        var object = event.object;
+        if (!object || !object.activity) return;
+
+        var activity = object.activity;
+
+        if (!activity.render) return;
+
+        var element = activity.render();
+        if (!element || element.querySelector('.mmlp-watch')) return;
+
+        var buttons = element.querySelector(
+            '.full-start__buttons'
+        );
+
+        if (!buttons) return;
+
+        var button = document.createElement('div');
+
+        button.className =
+            'full-start__button selector mmlp-watch';
+
+        button.innerHTML =
+            '<span>Дивитися UAKino</span>';
+
+        button.onclick = function () {
+            createOverlay(object.movie || object);
+
+            searchFilm(object.movie || object);
+        };
+
+        buttons.appendChild(button);
+    }
+
+    function init() {
+        if (!window.Lampa || !Lampa.Listener) return;
+
+        Lampa.Listener.follow('full', addButton);
+    }
+
+    if (window.Lampa) {
+        init();
+    } else {
+        document.addEventListener('lampa_ready', init);
+    }
+
 })();

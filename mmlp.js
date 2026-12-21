@@ -2,83 +2,69 @@
 (function () {
     'use strict';
 
-    var PLUGIN_ID = 'uakino_lampa_plugin';
-    var COMPONENT_ID = 'uakino_lampa_screen';
-    var BASE_URL = 'https://uakino.best/ua/';
+    if (window.uakino_plugin_ready) return;
+    window.uakino_plugin_ready = true;
 
-    if (window[PLUGIN_ID]) {
-        return;
-    }
+    var COMPONENT = 'uakino_screen';
+    var URL = 'https://uakino.best/ua/';
 
-    window[PLUGIN_ID] = true;
+    function UAKinoScreen() {
+        var html = $('<div style="width:100%;height:100%;background:#111;">' +
+            '<iframe src="' + URL + '" ' +
+            'allow="autoplay; fullscreen; picture-in-picture" ' +
+            'allowfullscreen ' +
+            'style="width:100%;height:100%;border:0;">' +
+            '</iframe></div>');
 
-    function openUAKino() {
-        Lampa.Activity.push({
-            title: 'UAKino',
-            component: COMPONENT_ID
-        });
-    }
+        this.create = function () {};
 
-    Lampa.Component.add(COMPONENT_ID, function () {
-        var html = $('<div class="uakino-screen" style="width:100%;height:100%;background:#111;display:flex;flex-direction:column;">' +
-            '<div style="padding:12px;display:flex;gap:10px;flex-wrap:wrap;">' +
-                '<button class="u-back selector">Назад</button>' +
-                '<button class="u-home selector">Головна UAKino</button>' +
-                '<button class="u-refresh selector">Оновити</button>' +
-            '</div>' +
-            '<iframe class="u-frame" src="' + BASE_URL + '" ' +
-                'allow="autoplay; fullscreen; picture-in-picture; encrypted-media" ' +
-                'allowfullscreen ' +
-                'style="border:0;width:100%;height:100%;flex:1;background:#111;">' +
-            '</iframe>' +
-        '</div>');
+        this.start = function () {};
 
-        return {
-            create: function () {
-                this.render = html;
-                this.frame = html.find('.u-frame');
-
-                html.find('.u-back').on('click', function () {
-                    Lampa.Activity.backward();
-                });
-
-                html.find('.u-home').on('click', function () {
-                    html.find('.u-frame').attr('src', BASE_URL);
-                });
-
-                html.find('.u-refresh').on('click', function () {
-                    var frame = html.find('.u-frame');
-                    frame.attr('src', frame.attr('src'));
-                });
-            },
-
-            render: function () {
-                return html;
-            },
-
-            destroy: function () {
-                html.find('iframe').attr('src', 'about:blank');
-                html.remove();
-            }
+        this.render = function () {
+            return html;
         };
-    });
 
-    function addMenu() {
-        if (!Lampa.Menu || !Lampa.Menu.add) return;
+        this.pause = function () {};
 
-        Lampa.Menu.add({
-            title: 'UAKino',
-            icon: 'https://uakino.best/favicon.ico',
-            action: openUAKino
-        });
+        this.stop = function () {};
+
+        this.destroy = function () {
+            html.find('iframe').attr('src', 'about:blank');
+            html.remove();
+        };
     }
 
-    if (window.Lampa && Lampa.Listener) {
+    function init() {
+        if (!window.Lampa || !Lampa.Menu ||
+            !Lampa.Component) {
+            console.log('UAKino: Lampa API unavailable');
+            return;
+        }
+
+        Lampa.Component.add(COMPONENT, UAKinoScreen);
+
+        var icon = '<svg xmlns="http://www.w3.org/2000/svg" ' +
+            'viewBox="0 0 24 24" width="24" height="24">' +
+            '<path fill="currentColor" d="M8 5v14l11-7z"/>' +
+            '</svg>';
+
+        Lampa.Menu.addButton(icon, 'UAKino', function () {
+            Lampa.Activity.push({
+                title: 'UAKino',
+                component: COMPONENT
+            });
+        });
+
+        console.log('UAKino plugin initialized');
+    }
+
+    if (window.appready) {
+        init();
+    } else {
         Lampa.Listener.follow('app', function (event) {
             if (event.type === 'ready') {
-                addMenu();
+                init();
             }
         });
     }
-
 })();

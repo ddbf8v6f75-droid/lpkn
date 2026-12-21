@@ -7,16 +7,25 @@
 
     var COMPONENT = 'uakino_screen';
     var URL = 'https://uakino.best/ua/';
+    var initialized = false;
+    var attempts = 0;
+
+    var icon = '<svg viewBox="0 0 24 24" width="24" height="24">' +
+        '<path fill="currentColor" d="M8 5v14l11-7z"/>' +
+        '</svg>';
 
     function UAKinoScreen() {
-        var html = $('<div style="width:100%;height:100%;background:#111;">' +
+        var html = $('<div class="uakino-screen" ' +
+            'style="width:100%;height:100%;background:#111;">' +
             '<iframe src="' + URL + '" ' +
             'allow="autoplay; fullscreen; picture-in-picture" ' +
             'allowfullscreen ' +
             'style="width:100%;height:100%;border:0;">' +
             '</iframe></div>');
 
-        this.create = function () {};
+        this.create = function () {
+            return this.render();
+        };
 
         this.start = function () {};
 
@@ -25,7 +34,6 @@
         };
 
         this.pause = function () {};
-
         this.stop = function () {};
 
         this.destroy = function () {
@@ -35,36 +43,64 @@
     }
 
     function init() {
-        if (!window.Lampa || !Lampa.Menu ||
-            !Lampa.Component) {
-            console.log('UAKino: Lampa API unavailable');
+        if (initialized) return;
+
+        if (!window.Lampa ||
+            !Lampa.Menu ||
+            !Lampa.Component ||
+            !Lampa.Activity) {
             return;
         }
 
-        Lampa.Component.add(COMPONENT, UAKinoScreen);
+        try {
+            if (!Lampa.Component.get ||
+                !Lampa.Component.get(COMPONENT)) {
+                Lampa.Component.add(COMPONENT, UAKinoScreen);
+            }
 
-        var icon = '<svg xmlns="http://www.w3.org/2000/svg" ' +
-            'viewBox="0 0 24 24" width="24" height="24">' +
-            '<path fill="currentColor" d="M8 5v14l11-7z"/>' +
-            '</svg>';
+            Lampa.Menu.addButton(
+                icon,
+                'UAKino',
+                function () {
+                    Lampa.Activity.push({
+                        url: '',
+                        title: 'UAKino',
+                        component: COMPONENT,
+                        page: 1
+                    });
+                }
+            );
 
-        Lampa.Menu.addButton(icon, 'UAKino', function () {
-            Lampa.Activity.push({
-                title: 'UAKino',
-                component: COMPONENT
-            });
-        });
+            initialized = true;
+            console.log('UAKino: plugin initialized');
 
-        console.log('UAKino plugin initialized');
+        } catch (error) {
+            console.error('UAKino error:', error);
+        }
     }
 
-    if (window.appready) {
-        init();
-    } else {
+    function waitForLampa() {
+        if (initialized) return;
+
+        attempts++;
+
+        if (window.Lampa && window.appready) {
+            init();
+        }
+
+        if (!initialized && attempts < 40) {
+            setTimeout(waitForLampa, 500);
+        }
+    }
+
+    waitForLampa();
+
+    if (window.Lampa && Lampa.Listener) {
         Lampa.Listener.follow('app', function (event) {
             if (event.type === 'ready') {
                 init();
             }
         });
     }
+
 })();

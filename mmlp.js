@@ -2,83 +2,74 @@
 (function () {
     'use strict';
 
-    if (window.uakino_lampa_v02) return;
-    window.uakino_lampa_v02 = true;
+    var PLUGIN = 'uakino_webos_test_v1';
 
-    var COMPONENT = 'uakino_lampa_v02';
+    if (window[PLUGIN]) return;
 
-    function UAKinoScreen(object) {
-        var html = $('<div class="uakino-screen" style="width:100%;height:100%;background:#111;color:white;padding:15px;box-sizing:border-box;">' +
-            '<div style="font-size:22px;margin-bottom:20px;">UAKino</div>' +
-            '<div style="font-size:16px;margin-bottom:15px;">Каталог UAKino</div>' +
-            '<div class="uakino-status">Відкрийте сайт UAKino кнопкою нижче.</div>' +
-            '<div class="selector uakino-open" style="padding:18px;margin-top:20px;background:#333;border-radius:8px;">Відкрити UAKino</div>' +
-            '<div class="selector uakino-back" style="padding:18px;margin-top:10px;background:#333;border-radius:8px;">Назад</div>' +
-            '</div>');
+    var initialized = false;
+    var attempts = 0;
 
-        this.create = function () {
-            html.find('.uakino-open').on('hover:enter click', function () {
-                window.open('https://uakino.best/ua/', '_blank');
-            });
-
-            html.find('.uakino-back').on('hover:enter click', function () {
-                Lampa.Activity.backward();
-            });
-
-            return this.render();
-        };
-
-        this.start = function () {};
-        this.stop = function () {};
-        this.pause = function () {};
-
-        this.render = function () {
-            return html;
-        };
-
-        this.destroy = function () {
-            html.remove();
-        };
-
-        this.empty = function () {};
-    }
+    var icon = '<svg viewBox="0 0 24 24" width="24" height="24">' +
+        '<path fill="currentColor" d="M8 5v14l11-7z"/>' +
+        '</svg>';
 
     function init() {
-        if (!window.Lampa || !Lampa.Component ||
-            !Lampa.Activity || !Lampa.Menu) {
-            console.log('UAKino: Lampa API unavailable');
-            return;
+        if (initialized) return true;
+
+        if (!window.Lampa ||
+            !Lampa.Menu ||
+            typeof Lampa.Menu.addButton !== 'function') {
+            return false;
         }
 
         try {
-            Lampa.Component.add(COMPONENT, UAKinoScreen);
+            Lampa.Menu.addButton(
+                icon,
+                'UAKino TEST',
+                function () {
+                    if (Lampa.Noty && Lampa.Noty.show) {
+                        Lampa.Noty.show(
+                            'UAKino: плагін працює на LG webOS!'
+                        );
+                    }
+                }
+            );
 
-            var icon = '<svg viewBox="0 0 24 24" width="24" height="24">' +
-                '<path fill="currentColor" d="M8 5v14l11-7z"/>' +
-                '</svg>';
+            initialized = true;
+            window[PLUGIN] = true;
 
-            Lampa.Menu.addButton(icon, 'UAKino', function () {
-                Lampa.Activity.push({
-                    url: '',
-                    title: 'UAKino',
-                    component: COMPONENT,
-                    page: 1
-                });
-            });
+            console.log('UAKino webOS: initialized');
 
-            console.log('UAKino v0.2 loaded');
+            return true;
+        }
+        catch (error) {
+            console.log('UAKino webOS error:', error);
+            return false;
+        }
+    }
 
-        } catch (e) {
-            console.log('UAKino error:', e);
+    function start() {
+        if (init()) return;
+
+        if (attempts++ < 60) {
+            setTimeout(start, 1000);
         }
     }
 
     if (window.appready) {
-        init();
-    } else if (window.Lampa && Lampa.Listener) {
+        start();
+    }
+    else if (window.Lampa && Lampa.Listener) {
         Lampa.Listener.follow('app', function (event) {
-            if (event.type === 'ready') init();
+            if (event.type === 'ready') {
+                start();
+            }
         });
+
+        start();
+    }
+    else {
+        start();
     }
 
 })();

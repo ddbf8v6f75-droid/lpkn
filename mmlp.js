@@ -2,18 +2,29 @@
 (function () {
     'use strict';
 
-    var COMPONENT = 'uakino_screen';
-    var SITE = 'https://uakino.best/ua/';
+    if (window.uakino_lampa_v02) return;
+    window.uakino_lampa_v02 = true;
 
-    function Screen() {
-        var html = $('<div class="uakino-screen" style="width:100%;height:100%;background:#111;">' +
-            '<iframe src="' + SITE + '" ' +
-            'allow="autoplay; fullscreen; picture-in-picture" ' +
-            'allowfullscreen ' +
-            'style="width:100%;height:100%;border:0;">' +
-            '</iframe></div>');
+    var COMPONENT = 'uakino_lampa_v02';
+
+    function UAKinoScreen(object) {
+        var html = $('<div class="uakino-screen" style="width:100%;height:100%;background:#111;color:white;padding:15px;box-sizing:border-box;">' +
+            '<div style="font-size:22px;margin-bottom:20px;">UAKino</div>' +
+            '<div style="font-size:16px;margin-bottom:15px;">Каталог UAKino</div>' +
+            '<div class="uakino-status">Відкрийте сайт UAKino кнопкою нижче.</div>' +
+            '<div class="selector uakino-open" style="padding:18px;margin-top:20px;background:#333;border-radius:8px;">Відкрити UAKino</div>' +
+            '<div class="selector uakino-back" style="padding:18px;margin-top:10px;background:#333;border-radius:8px;">Назад</div>' +
+            '</div>');
 
         this.create = function () {
+            html.find('.uakino-open').on('hover:enter click', function () {
+                window.open('https://uakino.best/ua/', '_blank');
+            });
+
+            html.find('.uakino-back').on('hover:enter click', function () {
+                Lampa.Activity.backward();
+            });
+
             return this.render();
         };
 
@@ -26,37 +37,27 @@
         };
 
         this.destroy = function () {
-            html.find('iframe').attr('src', 'about:blank');
             html.remove();
         };
+
+        this.empty = function () {};
     }
 
     function init() {
-        if (window.uakino_initialized) return;
-
         if (!window.Lampa || !Lampa.Component ||
-            !Lampa.Activity || !window.$) {
-            return false;
+            !Lampa.Activity || !Lampa.Menu) {
+            console.log('UAKino: Lampa API unavailable');
+            return;
         }
 
-        var menu = $('.menu .menu__list').eq(0);
-
-        if (!menu.length) return false;
-
         try {
-            Lampa.Component.add(COMPONENT, Screen);
+            Lampa.Component.add(COMPONENT, UAKinoScreen);
 
-            var button = $(
-                '<li class="menu__item selector uakino-menu-item">' +
-                '<div class="menu__ico">' +
-                '<svg viewBox="0 0 24 24" width="24" height="24">' +
+            var icon = '<svg viewBox="0 0 24 24" width="24" height="24">' +
                 '<path fill="currentColor" d="M8 5v14l11-7z"/>' +
-                '</svg></div>' +
-                '<div class="menu__text">UAKino</div>' +
-                '</li>'
-            );
+                '</svg>';
 
-            button.on('hover:enter click', function () {
+            Lampa.Menu.addButton(icon, 'UAKino', function () {
                 Lampa.Activity.push({
                     url: '',
                     title: 'UAKino',
@@ -65,36 +66,19 @@
                 });
             });
 
-            menu.append(button);
+            console.log('UAKino v0.2 loaded');
 
-            window.uakino_initialized = true;
-
-            console.log('UAKino: successfully loaded');
-
-            return true;
-
-        } catch (error) {
-            console.error('UAKino plugin error:', error);
-            return false;
+        } catch (e) {
+            console.log('UAKino error:', e);
         }
     }
 
-    function wait() {
-        if (init()) return;
-
-        if (window.Lampa && Lampa.Listener) {
-            Lampa.Listener.follow('app', function (event) {
-                if (event.type === 'ready') {
-                    init();
-                }
-            });
-        }
-
-        setTimeout(function () {
-            if (!window.uakino_initialized) wait();
-        }, 1000);
+    if (window.appready) {
+        init();
+    } else if (window.Lampa && Lampa.Listener) {
+        Lampa.Listener.follow('app', function (event) {
+            if (event.type === 'ready') init();
+        });
     }
-
-    wait();
 
 })();

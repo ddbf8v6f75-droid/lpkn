@@ -2,79 +2,111 @@
 (function () {
     'use strict';
 
-    var KEY = 'mmlp_uakino_debug_4';
+    var KEY = 'mmlp_uakino_full_v41';
     if (window[KEY]) return;
     window[KEY] = true;
 
-    function addButton(e) {
-        if (!e || e.type !== 'complite') return;
+    var SITE = 'https://uakino.best/ua/';
+    var BUTTON = 'mmlp-uakino-button-v41';
 
-        var root = e.object &&
-                   e.object.activity &&
-                   e.object.activity.render();
-
-        if (!root || !root.length) {
-            console.log('UAKino: root not found');
-            return;
-        }
-
-        if (root.find('.mmlp-uakino-final').length) return;
-
-        var movie = e.data && e.data.movie || {};
-
-        var btn = $('<div class="full-start__button selector mmlp-uakino-final"><span>UAKino</span></div>');
-
-        btn.on('hover:enter', function () {
-            var title = movie.title ||
-                        movie.name ||
-                        movie.original_title ||
-                        movie.original_name || '';
-
-            if (!title) {
-                Lampa.Noty.show('Не знайдено назву фільму');
-                return;
-            }
-
-            var url = 'https://uakino.best/ua/?do=search&subaction=search&story=' +
-                encodeURIComponent(title);
-
-            Lampa.Activity.push({
-                url: url,
-                title: 'UAKino',
-                component: 'mmlp_uakino_web'
-            });
-        });
-
-        var box = root.find('.full-start-new__buttons').first();
-
-        if (!box.length) {
-            box = root.find('.full-start__buttons').first();
-        }
-
-        if (!box.length) {
-            box = root.find('.view--torrent').parent();
-        }
-
-        if (box.length) {
-            box.append(btn);
-            console.log('UAKino: button added');
-        } else {
-            console.log('UAKino: button container missing');
-            Lampa.Noty.show('UAKino: не знайдено місце для кнопки');
+    function notify(text) {
+        if (window.Lampa && Lampa.Noty) {
+            Lampa.Noty.show(text);
         }
     }
 
+    function getMovie(data) {
+        if (!data) return {};
+        return data.movie || data.card || data;
+    }
+
+    function getTitle(movie) {
+        return movie.title ||
+            movie.name ||
+            movie.original_title ||
+            movie.original_name ||
+            '';
+    }
+
+    function openSearch(movie) {
+        var title = getTitle(movie);
+
+        if (!title) {
+            notify('UAKino: назву фільму не знайдено');
+            return;
+        }
+
+        var url = SITE +
+            '?do=search&subaction=search&story=' +
+            encodeURIComponent(title);
+
+        Lampa.Activity.push({
+            url: url,
+            title: 'UAKino — ' + title,
+            component: 'mmlp_uakino_web_v41',
+            page: 1
+        });
+    }
+
+    function addButton(e) {
+        if (!e) return;
+
+        notify('UAKino: подія full — ' + e.type);
+
+        if (e.type !== 'complite') return;
+        if (!e.object || !e.object.activity) return;
+
+        var root = e.object.activity.render();
+
+        if (!root || !root.length) {
+            notify('UAKino: картку не знайдено');
+            return;
+        }
+
+        if (root.find('.' + BUTTON).length) return;
+
+        var movie = getMovie(e.data);
+
+        var btn = $('<div class="full-start__button selector ' +
+            BUTTON + '"><span>UAKino</span></div>');
+
+        btn.on('hover:enter', function () {
+            openSearch(movie);
+        });
+
+        var box = root.find(
+            '.full-start-new__buttons, .full-start__buttons'
+        ).first();
+
+        if (!box.length) {
+            box = root.find('.full-start-new__body').first();
+        }
+
+        if (!box.length) {
+            box = root;
+        }
+
+        box.append(btn);
+        notify('UAKino: кнопку додано');
+    }
+
     function init() {
+        if (!window.Lampa ||
+            !Lampa.Listener ||
+            !Lampa.Activity) {
+            return;
+        }
+
         Lampa.Listener.follow('full', function (e) {
             try {
                 addButton(e);
-            } catch (err) {
-                console.log('UAKino error:', err);
-                Lampa.Noty.show('UAKino: помилка додавання кнопки');
+            } catch (error) {
+                console.log('UAKino error:', error);
+                notify('UAKino: помилка — ' + error.message);
             }
         });
 
-        Lampa.Noty.show('UAKino: діагностика активна');
+        notify('UAKino v4.1 підключено');
     }
 
     if (window.appready) {

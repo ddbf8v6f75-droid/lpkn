@@ -2,25 +2,28 @@
 (function () {
     'use strict';
 
-    if (window.mmlp_uakino_button_test) return;
-    window.mmlp_uakino_button_test = true;
+    var KEY = 'mmlp_uakino_button_v2';
+    if (window[KEY]) return;
+    window[KEY] = true;
+
+    var SITE = 'https://uakino.best/ua/';
 
     function addButton(e) {
-        if (e.type !== 'complite') return;
+        if (!e || e.type !== 'complite') return;
         if (!e.object || !e.object.activity) return;
 
         var root = e.object.activity.render();
         if (!root || !root.length) return;
 
-        if (root.find('.mmlp-uakino-btn').length) return;
+        if (root.find('.mmlp-uakino-watch').length) return;
 
         var movie = e.data && e.data.movie
             ? e.data.movie
             : {};
 
         var btn = $(
-            '<div class="full-start__button selector mmlp-uakino-btn">' +
-            '<span>Смотреть UAKino</span>' +
+            '<div class="full-start__button selector mmlp-uakino-watch">' +
+            '<span>Дивитися UAKino</span>' +
             '</div>'
         );
 
@@ -31,11 +34,12 @@
                 movie.original_name || '';
 
             if (!title) {
-                Lampa.Noty.show('Не удалось определить фильм');
+                Lampa.Noty.show('Назву фільму не знайдено');
                 return;
             }
 
-            var url = 'https://uakino.best/ua/?do=search&subaction=search&story=' +
+            var url = SITE +
+                '?do=search&subaction=search&story=' +
                 encodeURIComponent(title);
 
             Lampa.Platform.openURL(url);
@@ -45,21 +49,34 @@
             '.full-start-new__buttons, .full-start__buttons'
         ).eq(0);
 
-        if (box.length) {
-            box.append(btn);
+        if (!box.length) {
+            box = root.find('.full-start-new__body').eq(0);
         }
-        else {
-            Lampa.Noty.show('UAKino: блок кнопок не найден');
+
+        if (!box.length) {
+            box = root;
         }
+
+        box.append(btn);
     }
 
     function init() {
-        Lampa.Listener.follow('full', addButton);
-        Lampa.Noty.show('UAKino: кнопка активирована');
+        if (!window.Lampa || !Lampa.Listener) return;
+
+        Lampa.Listener.follow('full', function (e) {
+            try {
+                addButton(e);
+            } catch (error) {
+                console.log('UAKino error:', error);
+            }
+        });
+
+        Lampa.Noty.show('UAKino: кнопка активована');
     }
 
-    if (window.appready) init();
-    else {
+    if (window.appready) {
+        init();
+    } else {
         Lampa.Listener.follow('app', function (e) {
             if (e.type === 'ready') init();
         });

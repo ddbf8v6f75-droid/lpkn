@@ -2,125 +2,108 @@
 (function () {
     'use strict';
 
-    var KEY = 'mmlp_uakino_native_20';
+    var KEY = 'mmlp_uakino_v3';
     if (window[KEY]) return;
     window[KEY] = true;
 
-    var SITE = 'https://uakino.best';
-    var COMPONENT = 'mmlp_uakino_screen';
+    var COMPONENT = 'mmlp_uakino_page';
 
-    function notify(message) {
-        if (Lampa.Noty) Lampa.Noty.show(message);
-    }
-
-    function getTitle(movie) {
-        return movie.title ||
-            movie.name ||
-            movie.original_title ||
-            movie.original_name ||
-            '';
-    }
-
-    function getSearchUrl(title) {
-        return SITE + '/?do=search&subaction=search&story=' +
-            encodeURIComponent(title);
-    }
-
-    function UakinoScreen(object) {
-        var self = this;
-        var url = object.url || SITE;
-        var title = object.title || 'UAKino';
-        var frame;
-        var root;
+    function Page(object) {
+        var html = $('<div class="mmlp-uakino-page" style="width:100%;height:100%;background:#111;"></div>');
+        var frame = $('<iframe style="width:100%;height:100%;border:0;" allow="autoplay; fullscreen" allowfullscreen></iframe>');
 
         this.create = function () {
-            root = $('<div class="mmlp-uakino-screen" style="' +
-                'width:100%;height:100%;position:relative;' +
-                'background:#111;overflow:hidden;"></div>');
+            frame.attr('src', object.url);
+            html.append(frame);
+            return html;
+        };
 
-            frame = $('<iframe style="' +
-                'width:100%;height:100%;border:0;' +
-                'background:#111;" ' +
-                'allow="autoplay; fullscreen; encrypted-media; picture-in-picture" ' +
-                'allowfullscreen></iframe>');
-
-            frame.attr('src', url);
-            root.append(frame);
-
-            return root;
+        this.render = function () {
+            return html;
         };
 
         this.start = function () {};
-
         this.stop = function () {};
 
-        this.render = function () {
-            return root;
-        };
-
         this.destroy = function () {
-            if (frame) {
-                frame.attr('src', 'about:blank');
-                frame.remove();
-            }
-            if (root) root.remove();
+            frame.attr('src', 'about:blank');
+            html.remove();
         };
     }
 
-    function openUakino(url, title) {
-        Lampa.Activity.push({
-            url: url,
-            title: title || 'UAKino',
-            component: COMPONENT,
-            page: 1
-        });
-    }
+    function openPage(movie) {
+        var title = movie.title || movie.name ||
+            movie.original_title || movie.original_name || '';
 
-    function init() {
-        if (!Lampa.Component ||
-            !Lampa.Activity ||
-            !Lampa.Manifest) {
-            notify('UAKino: API Lampa недоступний');
+        if (!title) {
+            Lampa.Noty.show('Не вдалося визначити назву фільму');
             return;
         }
 
-        if (!Lampa.Component.get(COMPONENT)) {
-            Lampa.Component.add(COMPONENT, UakinoScreen);
+        var url = 'https://uakino.best/ua/?do=search&subaction=search&story=' +
+            encodeURIComponent(title);
+
+        Lampa.Activity.push({
+            url: url,
+            title: 'UAKino — ' + title,
+            component: COMPONENT,
+            page: 1,
+            movie: movie
+        });
+    }
+
+    function addButton(e) {
+        if (!e || e.type !== 'complite') return;
+        if (!e.object || !e.object.activity) return;
+
+        var root = e.object.activity.render();
+        if (!root || !root.length) return;
+
+        if (root.find('.mmlp-uakino-v3-button').length) return;
+
+        var movie = e.data && e.data.movie
+            ? e.data.movie
+            : {};
+
+        var button = $('<div class="full-start__button selector mmlp-uakino-v3-button"><span>UAKino</span></div>');
+
+        button.on('hover:enter', function () {
+            openPage(movie);
+        });
+
+        var box = root.find('.full-start-new__buttons, .full-start__buttons').eq(0);
+
+        if (!box.length) {
+            var torrent = root.find('.view--torrent').first();
+            if (torrent.length) box = torrent.parent();
         }
 
-        Lampa.Manifest.plugins = {
-            type: 'video',
-            version: '2.0.0',
+        if (box.length) {
+            box.append(button);
+        }
+    }
 
-            onContextMenu: function (movie) {
-                return {
-                    title: 'Знайти на UAKino'
-                };
-            },
+    function init() {
+        if (!Lampa.Component.get(COMPONENT)) {
+            Lampa.Component.add(COMPONENT, Page);
+        }
 
-            onContextLauch: function (movie) {
-                var title = getTitle(movie);
-
-                if (!title) {
-                    notify('UAKino: назву не знайдено');
-                    return;
-                }
-
-                openUakino(
-                    getSearchUrl(title),
-                    'UAKino — ' + title
-                );
+        Lampa.Listener.follow('full', function (e) {
+            try {
+                addButton(e);
+            } catch (error) {
+                console.log('UAKino:', error);
             }
-        };
+        });
 
-        notify('UAKino Native 2.0 підключено');
+        Lampa.Noty.show('UAKino v3 підключено');
     }
 
     if (window.appready) {
         init();
     } else {
-        Lampa.Listener.follow('app', function (event) {
-            if (event.type === 'ready') init();
+        Lampa.Listener.follow('app', function (e) {
+            if (e.type === 'ready') init();
         });
     }
 })();
